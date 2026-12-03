@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from time import sleep
 
 from .converters import UPSTREAMS
 from .project import ROOT, read_json, run_git
@@ -16,6 +17,9 @@ from .upstream import UPSTREAM, work_dir
 
 RELEASE_REPO = "cat2151/obsidian-plugin-mmlabc"
 RELEASE_BRANCH = "refs/heads/main"
+README_TRANSLATION_WORKFLOW = "call-translate-readme.yml"
+TRANSLATION_POLL_SECONDS = 60
+TRANSLATION_MAX_POLLS = 5
 
 
 def git(*args):
@@ -43,6 +47,33 @@ def check_local_main():
 
 def gh(*args, **kwargs):
     return subprocess.run(["gh", *args], cwd=ROOT, check=True, encoding="utf-8", timeout=120, **kwargs)
+
+
+def wait_for_readme_translation():
+    endpoint = (
+        f"repos/{RELEASE_REPO}/actions/workflows/{README_TRANSLATION_WORKFLOW}"
+        "/runs?branch=main&per_page=100"
+    )
+    for attempt in range(TRANSLATION_MAX_POLLS + 1):
+        result = gh("api", "--hostname", "github.com", "--paginate", "--slurp",
+                    endpoint, capture_output=True)
+        active = [
+            run["html_url"]
+            for page in json.loads(result.stdout)
+            for run in page["workflow_runs"]
+            if run["status"] != "completed"
+        ]
+        if not active:
+            return
+        urls = "\n".join(active)
+        if attempt == TRANSLATION_MAX_POLLS:
+            raise ValueError(
+                "5分待っても README の自動翻訳が終了していません。"
+                "終了後に同じ release コマンドを再実行してください。\n"
+                f"{urls}"
+            )
+        print(f"README の自動翻訳を待っています（次の確認は1分後）。\n{urls}", flush=True)
+        sleep(TRANSLATION_POLL_SECONDS)
 
 
 def matching_release(version, marker):
@@ -120,11 +151,9 @@ def publish_release(candidate):
         raise ValueError(f"GitHub CLI needs write access to {RELEASE_REPO}")
 
     tag_ref = f"refs/tags/{version}"
-    refs = git("ls-remote", "--refs", "origin", RELEASE_BRANCH, tag_ref).splitlines()
-    remote_refs = {ref: oid for oid, ref in (line.split("\t") for line in refs)}
+    remote_tag = git("ls-remote", "--refs", "origin", tag_ref).partition("\t")[0]
     head = git("rev-parse", "HEAD")
     resume = marker in git("log", "-1", "--format=%B").splitlines()
-    remote_tag = remote_refs.get(tag_ref)
     release = matching_release(version, marker)
     if (remote_tag or release) and (not resume or remote_tag != head):
         raise ValueError(f"The existing remote tag or release for {version} belongs to a different commit")
@@ -132,6 +161,12 @@ def publish_release(candidate):
         verify_assets(release, candidate)
         print(f"Release already published: {release['html_url']}")
         return
+
+    if not remote_tag:
+        wait_for_readme_translation()
+        check_local_main()
+        if git("rev-parse", "HEAD") != head:
+            raise ValueError("待機中にローカルの main が変わりました。同じ release コマンドを再実行してください。")
 
     manifest = read_json(candidate / "manifest.json")
     current = read_json(ROOT / "manifest.json")
@@ -153,8 +188,9 @@ def publish_release(candidate):
         for name, revision in receipt["upstreams"].items()
     )
     if not remote_tag:
-        expected_base = git("rev-parse", "HEAD^" if resume else "HEAD")
-        if remote_refs.get(RELEASE_BRANCH) != expected_base:
+        expected_base = git("rev-parse", f"{head}^") if resume else head
+        remote_main = git("ls-remote", "--refs", "origin", RELEASE_BRANCH).partition("\t")[0]
+        if remote_main != expected_base:
             if resume:
                 raise ValueError("公開用コミットの親とリモートの main が一致しません。コミット履歴を確認してから公開を再試行してください。")
             raise ValueError("ローカルの main とリモートの main が一致しません。main を origin/main と同期してから公開を再試行してください。")
