@@ -1,4 +1,4 @@
-import { MidiBuffer, TuneObject, renderAbc, synth } from 'abcjs';
+import { MidiBuffer, TuneObject, renderAbc, synth, SynthOptions } from 'abcjs';
 import { MarkdownRenderChild } from 'obsidian';
 import { AUDIO_PARAMS, DEFAULT_OPTIONS, OPTIONS_REGEX, PLAYBACK_CONTROLS_ID, SYNTH_INIT_OPTIONS } from './cfg';
 import { NoteHighlighter, togglePlayingHighlight } from './note_highlighter';
@@ -23,7 +23,8 @@ export class PlaybackElement extends MarkdownRenderChild {
 
   onload() {
     const { userOptions, source } = this.parseOptionsAndSource();
-    const renderResp = renderAbc(this.el, source, Object.assign(DEFAULT_OPTIONS, userOptions));
+    const options = { ...DEFAULT_OPTIONS, ...userOptions };
+    const renderResp = renderAbc(this.el, source, options);
     this.enableAudioPlayback(renderResp[0]);
   }
 
@@ -46,51 +47,71 @@ export class PlaybackElement extends MarkdownRenderChild {
     this.midiBuffer.stop(); // doesn't stop the music by itself?
   }
 
-  parseOptionsAndSource(): { userOptions: {}, source: string } {
-    let userOptions = {};
+  parseOptionsAndSource(): { userOptions: Record<string, any>, source: string } {
+    let userOptions: Record<string, any> = {};
 
     const optionsMatch = this.markdownSource.match(OPTIONS_REGEX);
     let source = this.markdownSource; // can be modified, removes the options portion.
     if (optionsMatch !== null) {
-      source = optionsMatch.groups["source"];
+      source = optionsMatch.groups!["source"];
       try {
-        userOptions = JSON.parse(optionsMatch.groups["options"]);
+        userOptions = JSON.parse(optionsMatch.groups!["options"]);
       } catch (e) {
         console.error(e);
-        this.renderError(`<strong>Failed to parse user-options</strong>\n\t${e}`);
+        this.renderError('Failed to parse user-options', e);
       }
     }
 
     return { userOptions, source };
   }
 
-  renderError(error?: string) {
-    if (error == null) return;
-    const errorNode = document.createElement('div');
-    errorNode.innerHTML = error;
+  renderError(message?: string, detail?: unknown) {
+    if (message == null) return;
+    const errorNode = activeDocument.createElement('div');
     errorNode.addClass("obsidian-plugin-abcjs-error");
+    errorNode.createEl('strong', { text: message });
+    if (detail != null) {
+      errorNode.appendText(` ${detail}`);
+    }
     this.el.appendChild(errorNode);
   }
 
   // Audio playback features
   // Many variants, options, and guidance here: https://paulrosen.github.io/abcjs/audio/synthesized-sound.html
   enableAudioPlayback(visualObj: TuneObject) {
-    if (!synth.supportsAudio()) return;
+  if (!synth.supportsAudio()) return;
 
-    // We need the SynthController to drive NoteHighlighter (CursorControl), even though we don't want the UI controls from SynthController
-    this.synthCtrl.load(
-      `#${PLAYBACK_CONTROLS_ID}`, //controlsEl, // can be an HTMLElement reference or css selector
-      new NoteHighlighter(this.el), // an implementation of a `CursorControl`
-    );
+  // Extract user options (already done in onload via parseOptionsAndSource)
+  const { userOptions } = this.parseOptionsAndSource();
 
-    this.midiBuffer.init({ visualObj, options: SYNTH_INIT_OPTIONS })
-      .then(() => this.synthCtrl.setTune(visualObj, false, AUDIO_PARAMS))
-      .catch(console.warn.bind(console));
+  // Separate visual vs audio options? (Optional)
+  // For now, assume any unknown options are for audio/synth
+  const audioParamsFromUser: Record<string, any> = {};
+  const knownAudioKeys = ['swing', 'chordsOff']; // add others as needed
 
-    const signal = this.abortController.signal; // for event cleanup
-    this.el.addEventListener('click', this.togglePlayback, { signal });
-    this.el.addEventListener('dblclick', this.restartPlayback, { signal });
+  for (const key of knownAudioKeys) {
+    if (userOptions.hasOwnProperty(key)) {
+      audioParamsFromUser[key] = userOptions[key];
+    }
   }
+
+  // Merge: defaults (from cfg) <- user overrides
+  const finalAudioParams: SynthOptions = { ...AUDIO_PARAMS, ...audioParamsFromUser };
+
+  // We need the SynthController to drive NoteHighlighter (CursorControl)
+  this.synthCtrl.load(
+    `#${PLAYBACK_CONTROLS_ID}`,
+    new NoteHighlighter(this.el),
+  );
+
+  this.midiBuffer.init({ visualObj, options: SYNTH_INIT_OPTIONS })
+    .then(() => this.synthCtrl.setTune(visualObj, false, finalAudioParams))
+    .catch(console.warn.bind(console));
+
+  const signal = this.abortController.signal;
+  this.el.addEventListener('click', this.togglePlayback, { signal });
+  this.el.addEventListener('dblclick', this.restartPlayback, { signal });
+}
 
   private readonly togglePlayback = () => {
     // private access. Can improve when https://github.com/paulrosen/abcjs/pull/917 merges
@@ -104,5 +125,3 @@ export class PlaybackElement extends MarkdownRenderChild {
     this.synthCtrl.restart();
   };
 }
-
-

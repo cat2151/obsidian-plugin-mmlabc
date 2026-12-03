@@ -1,7 +1,7 @@
 import { MarkdownPostProcessorContext, Plugin } from 'obsidian';
 import { PLAYBACK_CONTROLS_ID } from './cfg';
 import { PlaybackElement } from './playback_element';
-import { parse as mml2abc } from './mml/mml2abc';
+import { parse as mml2abc } from './mml/mml2abc.mjs';
 import { chord2mml } from './mml/chord2mml';
 
 export default class MusicPlugin extends Plugin {
@@ -14,14 +14,14 @@ export default class MusicPlugin extends Plugin {
 		this.registerMarkdownCodeBlockProcessor('music-chord', this.codeProcessorChord);
 
 		// Although unused by us, a valid DOM element is needed to create a SynthController
-		const unusedPlaybackControls = document.createElement('aside');
+		const unusedPlaybackControls = activeDocument.createElement('aside');
 		unusedPlaybackControls.id = PLAYBACK_CONTROLS_ID;
 		unusedPlaybackControls.style.display = 'none';
-		document.body.appendChild(unusedPlaybackControls);
+		activeDocument.body.appendChild(unusedPlaybackControls);
 	}
 
 	onunload() {
-		document.getElementById(PLAYBACK_CONTROLS_ID).remove();
+		activeDocument.getElementById(PLAYBACK_CONTROLS_ID)?.remove();
 	}
 
 	// async codeProcessor(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {

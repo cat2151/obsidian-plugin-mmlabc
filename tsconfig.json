@@ -1,23 +1,19 @@
 {
   "compilerOptions": {
-    "baseUrl": ".",
     "inlineSourceMap": true,
     "inlineSources": true,
     "module": "ESNext",
-    "target": "es5",
-    "allowJs": true,
+    "target": "ES2018",
     "noImplicitAny": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "importHelpers": true,
     "lib": [
       "dom",
-      "es5",
-      "scripthost",
-      "es2015"
+      "es2019",
+      "scripthost"
     ],
     "typeRoots": [
-      "node_modules/@types",
-      "typeDefs"
+      "node_modules/@types"
     ]
   },
   "include": [

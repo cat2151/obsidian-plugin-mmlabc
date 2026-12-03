@@ -1,0 +1,45 @@
+diff --git a/main.ts b/main.ts
+index 99a9283411c32c798243a96b07f379e5a8ced24e..86cd0e40f303525f60cd0ce9ca8ad96fccbe7915 100644
+--- a/main.ts
++++ b/main.ts
+@@ -1,11 +1,17 @@
+ import { MarkdownPostProcessorContext, Plugin } from 'obsidian';
+ import { PLAYBACK_CONTROLS_ID } from './cfg';
+ import { PlaybackElement } from './playback_element';
++import { parse as mml2abc } from './mml/mml2abc.mjs';
++import { chord2mml } from './mml/chord2mml';
+ 
+ export default class MusicPlugin extends Plugin {
+ 	onload() {
+-		this.registerMarkdownCodeBlockProcessor('abc', this.codeProcessor);
+-		this.registerMarkdownCodeBlockProcessor('music-abc', this.codeProcessor);
++		// this.registerMarkdownCodeBlockProcessor('abc', this.codeProcessor);
++		// this.registerMarkdownCodeBlockProcessor('music-abc', this.codeProcessor);
++		this.registerMarkdownCodeBlockProcessor('mml', this.codeProcessorMml);
++		this.registerMarkdownCodeBlockProcessor('music-mml', this.codeProcessorMml);
++		this.registerMarkdownCodeBlockProcessor('chord', this.codeProcessorChord);
++		this.registerMarkdownCodeBlockProcessor('music-chord', this.codeProcessorChord);
+ 
+ 		// Although unused by us, a valid DOM element is needed to create a SynthController
+ 		const unusedPlaybackControls = document.createElement('aside');
+@@ -18,7 +24,19 @@ export default class MusicPlugin extends Plugin {
+ 		document.getElementById(PLAYBACK_CONTROLS_ID).remove();
+ 	}
+ 
+-	async codeProcessor(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
++	// async codeProcessor(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
++	// 	ctx.addChild(new PlaybackElement(el, source));
++	// }
++
++	async codeProcessorMml(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
++		source = mml2abc(source);
+ 		ctx.addChild(new PlaybackElement(el, source));
+ 	}
++
++	async codeProcessorChord(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
++		source = chord2mml.parse(source);
++		source = mml2abc(source);
++		ctx.addChild(new PlaybackElement(el, source));
++	}
++
+ }
